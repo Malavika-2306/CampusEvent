@@ -1,0 +1,16 @@
+{
+  "name": "campusactivities",
+  "version": "1.0.0",
+  "description": "CampusActivities full-stack web application",
+  "private": true,
+  "scripts": {
+    "dev:backend": "npm --prefix Backend run dev",
+    "dev:frontend": "npm --prefix Frontend run dev",
+    "build": "npm --prefix Frontend run build",
+    "lint": "npm --prefix Frontend run lint",
+    "test:backend": "npm --prefix Backend test",
+    "setup": "npm --prefix Backend install && npm --prefix Frontend install"
+  },
+  "keywords": ["campus", "activities", "events", "clubs"],
+  "license": "ISC"
+}

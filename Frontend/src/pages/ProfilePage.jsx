@@ -1,0 +1,143 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { User, Users } from 'lucide-react';
+import { useAuth } from '../context/useAuth';
+import { StatusBadge } from '../components/StatusBadge';
+
+export function ProfilePage() {
+  const { user, memberships, updateProfile, refreshUser } = useAuth();
+  const [name, setName] = useState(user?.name || '');
+  const [studentId, setStudentId] = useState(user?.studentId || '');
+  const [department, setDepartment] = useState(user?.department || '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    refreshUser();
+  }, [refreshUser]);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      await updateProfile({ name, studentId, department });
+      setNotice('Profile updated successfully.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="container page">
+      <div className="row-gap" style={{ marginBottom: 6 }}>
+        <User size={22} color="var(--primary)" />
+        <h1 style={{ margin: 0 }}>My Profile</h1>
+      </div>
+      <p className="muted" style={{ margin: '0 0 22px' }}>
+        Manage your campus details and view your active club memberships.
+      </p>
+
+      {error && <div className="alert alert-error">{error}</div>}
+      {notice && <div className="alert alert-success">{notice}</div>}
+
+      <div className="grid-2" style={{ alignItems: 'start' }}>
+        <div className="card">
+          <div className="row-between" style={{ marginBottom: 14 }}>
+            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Account Details</h2>
+            <StatusBadge status={user?.role} />
+          </div>
+
+          <form onSubmit={handleSubmit}>
+            <div className="field">
+              <label htmlFor="prof-email">Campus Email</label>
+              <input id="prof-email" className="input" value={user?.email || ''} disabled />
+            </div>
+
+            <div className="field">
+              <label htmlFor="prof-name">Full Name</label>
+              <input
+                id="prof-name"
+                className="input"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+                minLength={2}
+              />
+            </div>
+
+            <div className="grid-2" style={{ gap: 12 }}>
+              <div className="field">
+                <label htmlFor="prof-id">Student / Staff ID</label>
+                <input
+                  id="prof-id"
+                  className="input"
+                  value={studentId}
+                  onChange={(e) => setStudentId(e.target.value)}
+                  placeholder="STU-1024"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="prof-dept">Department</label>
+                <input
+                  id="prof-dept"
+                  className="input"
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                  placeholder="Computer Science"
+                />
+              </div>
+            </div>
+
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving ? 'Saving...' : 'Save Changes'}
+            </button>
+          </form>
+        </div>
+
+        <div className="card">
+          <h2 className="row-gap" style={{ margin: '0 0 14px', fontSize: '1.15rem' }}>
+            <Users size={18} color="var(--primary)" /> My Club Memberships ({memberships.length})
+          </h2>
+          {memberships.length === 0 ? (
+            <div>
+              <p className="muted" style={{ margin: '0 0 12px' }}>
+                You haven&apos;t joined any campus clubs yet.
+              </p>
+              <Link to="/clubs" className="btn btn-secondary btn-sm">
+                Explore Clubs
+              </Link>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {memberships.map((m) => (
+                <Link
+                  key={m.id}
+                  to={`/clubs/${m.club.id}`}
+                  className="row-between"
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 9,
+                    background: 'var(--surface-muted)',
+                  }}
+                >
+                  <div>
+                    <strong style={{ fontSize: '0.92rem' }}>{m.club.name}</strong>
+                    <div className="muted" style={{ fontSize: '0.78rem' }}>
+                      {m.club.category}
+                    </div>
+                  </div>
+                  <span className="badge badge-blue">{m.role}</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

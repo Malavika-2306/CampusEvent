@@ -1,0 +1,131 @@
+// Production PostgreSQL Prisma schema (copy over schema.prisma or pass --schema=prisma/schema.postgres.prisma)
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  studentId    String?  @unique
+  passwordHash String
+  role         String   @default("STUDENT")
+  department   String?
+  createdAt    DateTime @default(now())
+
+  memberships   ClubMembership[]
+  registrations Registration[]
+  createdClubs  Club[]           @relation("ClubCreator")
+  createdEvents Event[]          @relation("EventCreator")
+  announcements Announcement[]
+  notifications Notification[]
+}
+
+model Club {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  category    String
+  description String
+  status      String   @default("PENDING")
+  reviewNote  String?
+  createdById String
+  createdAt   DateTime @default(now())
+
+  createdBy     User             @relation("ClubCreator", fields: [createdById], references: [id])
+  memberships   ClubMembership[]
+  events        Event[]
+  announcements Announcement[]
+}
+
+model ClubMembership {
+  id       String   @id @default(cuid())
+  userId   String
+  clubId   String
+  role     String   @default("MEMBER")
+  joinedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  club Club @relation(fields: [clubId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clubId])
+}
+
+model Venue {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  building  String
+  capacity  Int
+  createdAt DateTime @default(now())
+
+  events Event[]
+}
+
+model Event {
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  category    String
+  clubId      String
+  venueId     String
+  createdById String
+  startTime   DateTime
+  endTime     DateTime
+  capacity    Int
+  bannerUrl   String?
+  status      String   @default("PENDING")
+  reviewNote  String?
+  createdAt   DateTime @default(now())
+
+  club          Club           @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  venue         Venue          @relation(fields: [venueId], references: [id])
+  createdBy     User           @relation("EventCreator", fields: [createdById], references: [id])
+  registrations Registration[]
+  announcements Announcement[]
+}
+
+model Registration {
+  id           String    @id @default(cuid())
+  eventId      String
+  userId       String
+  status       String    @default("REGISTERED")
+  checkInCode  String    @unique
+  checkedInAt  DateTime?
+  registeredAt DateTime  @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+}
+
+model Announcement {
+  id        String   @id @default(cuid())
+  title     String
+  body      String
+  clubId    String?
+  eventId   String?
+  authorId  String
+  createdAt DateTime @default(now())
+
+  club   Club?  @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  event  Event? @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  author User   @relation(fields: [authorId], references: [id])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  type      String   @default("INFO")
+  read      Boolean  @default(false)
+  link      String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
