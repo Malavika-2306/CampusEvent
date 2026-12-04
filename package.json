@@ -4,6 +4,7 @@
   "description": "CampusActivities full-stack web application",
   "private": true,
   "scripts": {
+    "dev": "node scripts/dev.mjs",
     "dev:backend": "npm --prefix Backend run dev",
     "dev:frontend": "npm --prefix Frontend run dev",
     "build": "npm --prefix Frontend run build",
