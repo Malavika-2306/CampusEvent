@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { prisma } from '../lib/prisma.js';
+import { prisma, containsFilter } from '../lib/prisma.js';
 import { CLUB_STATUS, EVENT_STATUS, ROLES } from '../lib/constants.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { AppError } from '../middleware/errorHandler.js';
@@ -32,8 +32,8 @@ router.get(
       ...(search
         ? {
             OR: [
-              { name: { contains: String(search) } },
-              { description: { contains: String(search) } },
+              { name: containsFilter(search) },
+              { description: containsFilter(search) },
             ],
           }
         : {}),

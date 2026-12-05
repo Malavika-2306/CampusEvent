@@ -6,9 +6,7 @@ import { StatusBadge } from '../components/StatusBadge';
 
 export function ProfilePage() {
   const { user, memberships, updateProfile, refreshUser } = useAuth();
-  const [name, setName] = useState(user?.name || '');
-  const [studentId, setStudentId] = useState(user?.studentId || '');
-  const [department, setDepartment] = useState(user?.department || '');
+  const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -17,13 +15,24 @@ export function ProfilePage() {
     refreshUser();
   }, [refreshUser]);
 
+  const form = draft ?? {
+    name: user?.name || '',
+    studentId: user?.studentId || '',
+    department: user?.department || '',
+  };
+
+  const updateField = (field, value) => {
+    setDraft({ ...form, [field]: value });
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
     setError('');
     setNotice('');
     try {
-      await updateProfile({ name, studentId, department });
+      await updateProfile(form);
+      setDraft(null);
       setNotice('Profile updated successfully.');
     } catch (err) {
       setError(err.message);
@@ -63,8 +72,8 @@ export function ProfilePage() {
               <input
                 id="prof-name"
                 className="input"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
+                value={form.name}
+                onChange={(e) => updateField('name', e.target.value)}
                 required
                 minLength={2}
               />
@@ -76,8 +85,8 @@ export function ProfilePage() {
                 <input
                   id="prof-id"
                   className="input"
-                  value={studentId}
-                  onChange={(e) => setStudentId(e.target.value)}
+                  value={form.studentId}
+                  onChange={(e) => updateField('studentId', e.target.value)}
                   placeholder="STU-1024"
                 />
               </div>
@@ -86,8 +95,8 @@ export function ProfilePage() {
                 <input
                   id="prof-dept"
                   className="input"
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
+                  value={form.department}
+                  onChange={(e) => updateField('department', e.target.value)}
                   placeholder="Computer Science"
                 />
               </div>

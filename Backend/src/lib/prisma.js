@@ -15,3 +15,13 @@ export const prisma =
 if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.__campusPrisma = prisma;
 }
+
+/**
+ * Returns a case-insensitive Prisma string filter compatible with both SQLite and PostgreSQL.
+ */
+export function containsFilter(value) {
+  const isPostgres = (process.env.DATABASE_URL || '').startsWith('postgres');
+  return isPostgres
+    ? { contains: String(value), mode: 'insensitive' }
+    : { contains: String(value) };
+}

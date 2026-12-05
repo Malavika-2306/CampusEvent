@@ -160,39 +160,43 @@ export function AuthPage() {
           </button>
         </form>
 
-        <hr style={{ border: 0, borderTop: '1px solid var(--border)', margin: '20px 0' }} />
+        {import.meta.env.DEV && (
+          <>
+            <hr style={{ border: 0, borderTop: '1px solid var(--border)', margin: '20px 0' }} />
 
-        <div>
-          <p className="muted" style={{ margin: '0 0 10px', fontSize: '0.84rem' }}>
-            Quick sign-in with seeded demo accounts:
-          </p>
-          <div className="row-gap">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={submitting}
-              onClick={() => quickDemoLogin('student@campus.edu')}
-            >
-              Student Demo
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={submitting}
-              onClick={() => quickDemoLogin('organizer@campus.edu')}
-            >
-              Organizer Demo
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={submitting}
-              onClick={() => quickDemoLogin('admin@campus.edu')}
-            >
-              Admin Demo
-            </button>
-          </div>
-        </div>
+            <div>
+              <p className="muted" style={{ margin: '0 0 10px', fontSize: '0.84rem' }}>
+                Quick sign-in with local dev demo accounts:
+              </p>
+              <div className="row-gap">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={submitting}
+                  onClick={() => quickDemoLogin('student@campus.edu')}
+                >
+                  Student Demo
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={submitting}
+                  onClick={() => quickDemoLogin('organizer@campus.edu')}
+                >
+                  Organizer Demo
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={submitting}
+                  onClick={() => quickDemoLogin('admin@campus.edu')}
+                >
+                  Admin Demo
+                </button>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

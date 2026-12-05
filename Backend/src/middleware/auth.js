@@ -4,8 +4,17 @@ import { AppError } from './errorHandler.js';
 
 export const AUTH_COOKIE_NAME = 'campus_token';
 
-function getJwtSecret() {
-  return process.env.JWT_SECRET || 'campus-activities-dev-secret-change-in-prod';
+const DEV_JWT_FALLBACK = 'campus-activities-dev-secret-change-in-prod';
+
+export function getJwtSecret() {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (process.env.NODE_ENV === 'production') {
+    if (!secret || secret === DEV_JWT_FALLBACK || secret.length < 16) {
+      throw new Error('JWT_SECRET must be configured with at least 16 characters in production');
+    }
+    return secret;
+  }
+  return secret || DEV_JWT_FALLBACK;
 }
 
 export function signAuthToken(user) {

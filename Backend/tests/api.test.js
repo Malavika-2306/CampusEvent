@@ -16,7 +16,9 @@ process.env.DATABASE_URL = 'file:./test.db';
 process.env.JWT_SECRET = 'test-secret-key';
 
 const { createApp } = await import('../src/app.js');
-const { prisma } = await import('../src/lib/prisma.js');
+const { prisma, containsFilter } = await import('../src/lib/prisma.js');
+const { getJwtSecret } = await import('../src/middleware/auth.js');
+const { resolveSeedCredentials } = await import('../prisma/seed.js');
 
 const app = createApp();
 
@@ -345,5 +347,134 @@ describe('CampusActivities API integration', () => {
     });
     expect(archiveRes.status).toBe(200);
     expect(archiveRes.body.club.status).toBe('ARCHIVED');
+  });
+
+  it('enforces banner protocol, capacity floor, rejected resubmission, search helper, and prod JWT guard', async () => {
+    // Restore club so we can create events under it
+    await invokeApp('PATCH', `/api/admin/clubs/${clubId}/status`, {
+      token: adminToken,
+      body: { status: 'APPROVED' },
+    });
+
+    const start = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
+    const end = new Date(Date.now() + 74 * 60 * 60 * 1000).toISOString();
+
+    // Non-http(s) bannerUrl must be rejected
+    const badBanner = await invokeApp('POST', '/api/events', {
+      token: organizerToken,
+      body: {
+        title: 'Bad Banner Event',
+        description: 'Testing strict http/https banner URL validation.',
+        category: 'Technology',
+        clubId,
+        venueId,
+        startTime: start,
+        endTime: end,
+        capacity: 5,
+        bannerUrl: 'ftp://example.com/banner.png',
+      },
+    });
+    expect(badBanner.status).toBe(400);
+
+    // Create valid pending event, reject it, then verify edit resets to PENDING
+    const evRes = await invokeApp('POST', '/api/events', {
+      token: organizerToken,
+      body: {
+        title: 'Capacity Guard Event',
+        description: 'Testing capacity floor and rejected resubmission flow.',
+        category: 'Technology',
+        clubId,
+        venueId,
+        startTime: start,
+        endTime: end,
+        capacity: 5,
+      },
+    });
+    expect(evRes.status).toBe(201);
+    const guardEventId = evRes.body.event.id;
+
+    const rejectRes = await invokeApp('PATCH', `/api/admin/events/${guardEventId}/status`, {
+      token: adminToken,
+      body: { status: 'REJECTED', reviewNote: 'Clarify agenda' },
+    });
+    expect(rejectRes.status).toBe(200);
+
+    const resubmitRes = await invokeApp('PATCH', `/api/events/${guardEventId}`, {
+      token: organizerToken,
+      body: { title: 'Capacity Guard Event Revised' },
+    });
+    expect(resubmitRes.status).toBe(200);
+    expect(resubmitRes.body.event.status).toBe('PENDING');
+    expect(resubmitRes.body.event.reviewNote).toBeNull();
+
+    // Approve and register 2 students, then verify capacity cannot be lowered below 2
+    await invokeApp('PATCH', `/api/admin/events/${guardEventId}/status`, {
+      token: adminToken,
+      body: { status: 'APPROVED' },
+    });
+    await invokeApp('POST', `/api/events/${guardEventId}/register`, { token: student1Token });
+    await invokeApp('POST', `/api/events/${guardEventId}/register`, { token: student2Token });
+
+    const shrinkFail = await invokeApp('PATCH', `/api/events/${guardEventId}`, {
+      token: organizerToken,
+      body: { capacity: 1 },
+    });
+    expect(shrinkFail.status).toBe(400);
+
+    // Cancel event, then verify cancelled event cannot be edited
+    await invokeApp('DELETE', `/api/events/${guardEventId}`, { token: organizerToken });
+    const editCancelled = await invokeApp('PATCH', `/api/events/${guardEventId}`, {
+      token: organizerToken,
+      body: { title: 'Too Late' },
+    });
+    expect(editCancelled.status).toBe(400);
+
+    // Search helper adapts to PostgreSQL vs SQLite
+    const prevDb = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = 'postgresql://user:pass@host/db';
+    expect(containsFilter('Hack')).toEqual({ contains: 'Hack', mode: 'insensitive' });
+    process.env.DATABASE_URL = prevDb;
+    expect(containsFilter('Hack')).toEqual({ contains: 'Hack' });
+
+    // Production JWT guard throws when secret is missing
+    const prevEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.JWT_SECRET;
+    process.env.NODE_ENV = 'production';
+    process.env.JWT_SECRET = '';
+    expect(() => getJwtSecret()).toThrow();
+    process.env.NODE_ENV = prevEnv;
+    process.env.JWT_SECRET = prevSecret;
+  });
+
+  it('blocks default passwords and unrequested demo seeding in production', () => {
+    expect(() =>
+      resolveSeedCredentials({ NODE_ENV: 'production' })
+    ).toThrow();
+
+    expect(() =>
+      resolveSeedCredentials({ NODE_ENV: 'production', SEED_ADMIN_PASSWORD: 'password123' })
+    ).toThrow();
+
+    const prodConfig = resolveSeedCredentials({
+      NODE_ENV: 'production',
+      SEED_ADMIN_EMAIL: 'Admin@University.edu',
+      SEED_ADMIN_PASSWORD: 'StrongProdPassword!2026',
+    });
+    expect(prodConfig.isProd).toBe(true);
+    expect(prodConfig.adminEmail).toBe('admin@university.edu');
+    expect(prodConfig.includeDemo).toBe(false);
+
+    expect(() =>
+      resolveSeedCredentials({
+        NODE_ENV: 'production',
+        SEED_ADMIN_PASSWORD: 'StrongProdPassword!2026',
+        ALLOW_DEMO_SEED: 'true',
+        SEED_DEMO_PASSWORD: 'password123',
+      })
+    ).toThrow();
+
+    const devConfig = resolveSeedCredentials({ NODE_ENV: 'development' });
+    expect(devConfig.isProd).toBe(false);
+    expect(devConfig.includeDemo).toBe(true);
   });
 });

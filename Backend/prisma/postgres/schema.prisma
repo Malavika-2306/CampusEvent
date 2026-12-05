@@ -1,4 +1,4 @@
-// Production PostgreSQL Prisma schema (copy over schema.prisma or pass --schema=prisma/schema.postgres.prisma)
+// Production PostgreSQL Prisma schema
 generator client {
   provider = "prisma-client-js"
 }

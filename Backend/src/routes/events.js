@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { prisma } from '../lib/prisma.js';
+import { prisma, containsFilter } from '../lib/prisma.js';
 import {
   CLUB_STATUS,
   EVENT_STATUS,
@@ -16,6 +16,18 @@ import { findVenueConflict } from '../services/venueConflict.js';
 
 const router = Router();
 
+const httpUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .refine(
+    (val) => {
+      const protocol = new URL(val).protocol;
+      return protocol === 'http:' || protocol === 'https:';
+    },
+    { message: 'Banner URL must start with http:// or https://' }
+  );
+
 const eventInputSchema = z.object({
   title: z.string().trim().min(3).max(140),
   description: z.string().trim().min(10).max(3000),
@@ -25,7 +37,7 @@ const eventInputSchema = z.object({
   startTime: z.string().datetime(),
   endTime: z.string().datetime(),
   capacity: z.coerce.number().int().min(1).max(10000),
-  bannerUrl: z.string().trim().url().optional().or(z.literal('')),
+  bannerUrl: httpUrlSchema.optional().or(z.literal('')),
   publishImmediately: z.boolean().optional(),
 });
 
@@ -100,9 +112,9 @@ router.get(
       ...(search
         ? {
             OR: [
-              { title: { contains: String(search) } },
-              { description: { contains: String(search) } },
-              { club: { name: { contains: String(search) } } },
+              { title: containsFilter(search) },
+              { description: containsFilter(search) },
+              { club: { name: containsFilter(search) } },
             ],
           }
         : {}),
@@ -294,6 +306,9 @@ router.patch(
     if (!existing) {
       throw new AppError(404, 'Event not found');
     }
+    if (existing.status === EVENT_STATUS.CANCELLED) {
+      throw new AppError(400, 'Cancelled events cannot be edited');
+    }
     await assertClubManager(req.user, existing.clubId);
 
     const data = updateEventSchema.parse(req.body);
@@ -306,12 +321,23 @@ router.patch(
       throw new AppError(400, 'End time must be after start time');
     }
 
-    const venue = await prisma.venue.findUnique({ where: { id: venueId } });
+    const [venue, activeRegistered] = await Promise.all([
+      prisma.venue.findUnique({ where: { id: venueId } }),
+      prisma.registration.count({
+        where: { eventId: existing.id, status: REGISTRATION_STATUS.REGISTERED },
+      }),
+    ]);
     if (!venue) {
       throw new AppError(404, 'Venue not found');
     }
     if (capacity > venue.capacity) {
       throw new AppError(400, `Capacity exceeds ${venue.name} maximum (${venue.capacity})`);
+    }
+    if (capacity < activeRegistered) {
+      throw new AppError(
+        400,
+        `Cannot reduce capacity below ${activeRegistered} already-registered attendees`
+      );
     }
 
     if (existing.status === EVENT_STATUS.APPROVED) {
@@ -329,6 +355,8 @@ router.patch(
       }
     }
 
+    const resubmitRejected = existing.status === EVENT_STATUS.REJECTED;
+
     const updated = await prisma.event.update({
       where: { id: existing.id },
       data: {
@@ -340,6 +368,7 @@ router.patch(
         ...(data.endTime !== undefined ? { endTime } : {}),
         ...(data.capacity !== undefined ? { capacity } : {}),
         ...(data.bannerUrl !== undefined ? { bannerUrl: data.bannerUrl || null } : {}),
+        ...(resubmitRejected ? { status: EVENT_STATUS.PENDING, reviewNote: null } : {}),
       },
       include: {
         club: { select: { id: true, name: true, category: true } },

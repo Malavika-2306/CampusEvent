@@ -10,6 +10,7 @@ import registrationRoutes from './routes/registrations.js';
 import adminRoutes from './routes/admin.js';
 import notificationRoutes from './routes/notifications.js';
 import { CATEGORIES } from './lib/constants.js';
+import { getJwtSecret } from './middleware/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 function getAllowedOrigins() {
@@ -21,6 +22,9 @@ function getAllowedOrigins() {
 }
 
 export function createApp() {
+  // Fail fast at startup if production secrets are misconfigured
+  getJwtSecret();
+
   const app = express();
   const allowedOrigins = getAllowedOrigins();
 

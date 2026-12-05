@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: campus-activities-api
+    runtime: node
+    rootDir: Backend
+    plan: free
+    buildCommand: npm install --include=dev && npm run prisma:deploy:postgres
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: COOKIE_SAMESITE
+        value: none
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CLIENT_ORIGIN
+        sync: false

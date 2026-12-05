@@ -29,8 +29,10 @@ CampusActivities/
 ├── Backend/
 │   ├── prisma/
 │   │   ├── schema.prisma           # SQLite local schema
-│   │   ├── schema.postgres.prisma  # Production PostgreSQL schema
-│   │   └── seed.js                 # Demo users, venues, clubs, events
+│   │   ├── seed.js                 # Dev demo seed; production requires SEED_ADMIN_PASSWORD
+│   │   └── postgres/
+│   │       ├── schema.prisma       # Production PostgreSQL schema
+│   │       └── migrations/         # Tracked SQL migrations for `prisma migrate deploy`
 │   ├── src/
 │   │   ├── lib/                    # Prisma client & domain constants
 │   │   ├── middleware/             # Auth (JWT + RBAC) & centralized error handler
@@ -140,16 +142,17 @@ npm run build
 
 ---
 
-## Production Deployment Guide (PostgreSQL + Render/Railway + Vercel)
+## Production Deployment Guide (PostgreSQL + Render + Vercel)
 
 1. **PostgreSQL Database (Neon or Supabase)**:
-   - Provision a managed PostgreSQL database and copy its `DATABASE_URL`.
-2. **Backend (Render or Railway)**:
-   - Use [Backend/prisma/schema.postgres.prisma](file:///C:/dev/CampusActivities/Backend/prisma/schema.postgres.prisma) as `Backend/prisma/schema.prisma` (or run `npx prisma migrate deploy --schema=prisma/schema.postgres.prisma`).
-   - Set environment variables: `DATABASE_URL`, `JWT_SECRET`, `CLIENT_ORIGIN` (your Vercel URL), and `COOKIE_SAMESITE=none`.
-   - Build command: `npm install && npx prisma generate --schema=prisma/schema.postgres.prisma && npx prisma db push --schema=prisma/schema.postgres.prisma`
+   - Create a free managed PostgreSQL database and copy its `DATABASE_URL` (with `?sslmode=require` if required by your provider).
+2. **Backend (Render via [render.yaml](render.yaml))**:
+   - Connect your GitHub repository in Render as a **Blueprint** (or create a Web Service with Root Directory `Backend`).
+   - Build command: `npm install --include=dev && npm run prisma:deploy:postgres` (runs `prisma generate` and `prisma migrate deploy` against `prisma/postgres/schema.prisma` — never `db push`).
    - Start command: `npm start`
-3. **Frontend (Vercel or Netlify)**:
-   - Set Root Directory to `Frontend`.
-   - Set `VITE_API_BASE_URL` to your deployed backend origin (e.g., `https://campus-activities-api.onrender.com`).
-   - [Frontend/vercel.json](file:///C:/dev/CampusActivities/Frontend/vercel.json) is already included for client-side routing rewrites.
+   - Environment variables: `NODE_ENV=production`, `COOKIE_SAMESITE=none`, `DATABASE_URL`, `JWT_SECRET` (strong 32+ char secret), and `CLIENT_ORIGIN` (your Vercel URL, e.g. `https://campus-activities.vercel.app`).
+   - **Initial Admin Seeding (Secure)**: In production, `npm run prisma:seed` refuses default passwords and skips demo accounts by default. To create your initial admin and campus venues from the Render **Shell**, set `SEED_ADMIN_EMAIL` and a strong `SEED_ADMIN_PASSWORD` (12+ chars) and run `npm run prisma:seed`.
+3. **Frontend (Vercel)**:
+   - Import the repo in Vercel and set **Root Directory** to `Frontend`.
+   - Set `VITE_API_BASE_URL` to your deployed Render backend origin (e.g. `https://campus-activities-api.onrender.com`).
+   - [Frontend/vercel.json](Frontend/vercel.json) is already included for SPA client-side routing rewrites.
