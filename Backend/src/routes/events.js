@@ -228,7 +228,7 @@ router.get(
 router.post(
   '/',
   requireAuth,
-  requireRole(ROLES.ORGANIZER, ROLES.ADMIN),
+  requireRole(ROLES.ORGANIZER),
   asyncHandler(async (req, res) => {
     const data = eventInputSchema.parse(req.body);
     const startTime = new Date(data.startTime);
@@ -258,21 +258,6 @@ router.post(
       );
     }
 
-    const shouldApprove = req.user.role === ROLES.ADMIN && data.publishImmediately !== false;
-    if (shouldApprove) {
-      const conflict = await findVenueConflict({
-        venueId: venue.id,
-        startTime,
-        endTime,
-      });
-      if (conflict) {
-        throw new AppError(
-          409,
-          `Venue is already booked by "${conflict.title}" during that time window`
-        );
-      }
-    }
-
     const event = await prisma.event.create({
       data: {
         title: data.title,
@@ -285,7 +270,7 @@ router.post(
         endTime,
         capacity: data.capacity,
         bannerUrl: data.bannerUrl || null,
-        status: shouldApprove ? EVENT_STATUS.APPROVED : EVENT_STATUS.PENDING,
+        status: EVENT_STATUS.PENDING,
       },
       include: {
         club: { select: { id: true, name: true, category: true } },
@@ -300,7 +285,7 @@ router.post(
 router.patch(
   '/:id',
   requireAuth,
-  requireRole(ROLES.ORGANIZER, ROLES.ADMIN),
+  requireRole(ROLES.ORGANIZER),
   asyncHandler(async (req, res) => {
     const existing = await prisma.event.findUnique({ where: { id: req.params.id } });
     if (!existing) {
@@ -383,7 +368,7 @@ router.patch(
 router.delete(
   '/:id',
   requireAuth,
-  requireRole(ROLES.ORGANIZER, ROLES.ADMIN),
+  requireRole(ROLES.ORGANIZER),
   asyncHandler(async (req, res) => {
     const existing = await prisma.event.findUnique({
       where: { id: req.params.id },
@@ -428,7 +413,7 @@ router.delete(
 router.get(
   '/:id/attendees',
   requireAuth,
-  requireRole(ROLES.ORGANIZER, ROLES.ADMIN),
+  requireRole(ROLES.ORGANIZER),
   asyncHandler(async (req, res) => {
     const event = await prisma.event.findUnique({ where: { id: req.params.id } });
     if (!event) {
@@ -456,7 +441,7 @@ router.get(
 router.post(
   '/:id/check-in',
   requireAuth,
-  requireRole(ROLES.ORGANIZER, ROLES.ADMIN),
+  requireRole(ROLES.ORGANIZER),
   asyncHandler(async (req, res) => {
     const event = await prisma.event.findUnique({ where: { id: req.params.id } });
     if (!event) {
@@ -502,7 +487,7 @@ router.post(
 router.post(
   '/:id/announcements',
   requireAuth,
-  requireRole(ROLES.ORGANIZER, ROLES.ADMIN),
+  requireRole(ROLES.ORGANIZER),
   asyncHandler(async (req, res) => {
     const event = await prisma.event.findUnique({
       where: { id: req.params.id },

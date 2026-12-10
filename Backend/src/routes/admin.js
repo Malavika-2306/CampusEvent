@@ -20,14 +20,18 @@ const venueSchema = z.object({
   capacity: z.coerce.number().int().min(1).max(20000),
 });
 
-const reviewSchema = z.object({
-  status: z.enum(['APPROVED', 'REJECTED']),
+const eventReviewSchema = z.object({
+  status: z.enum(['APPROVED', 'REJECTED', 'CANCELLED']),
   reviewNote: z.string().trim().max(500).optional(),
 });
 
 const clubReviewSchema = z.object({
   status: z.enum(['APPROVED', 'REJECTED', 'ARCHIVED']),
   reviewNote: z.string().trim().max(500).optional(),
+});
+
+const userRoleSchema = z.object({
+  role: z.enum([ROLES.STUDENT, ROLES.ORGANIZER]),
 });
 
 router.get(
@@ -156,15 +160,72 @@ router.patch(
   })
 );
 
+router.get(
+  '/admin/users',
+  requireAuth,
+  requireRole(ROLES.ADMIN),
+  asyncHandler(async (_req, res) => {
+    const users = await prisma.user.findMany({
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        studentId: true,
+        department: true,
+        role: true,
+        createdAt: true,
+      },
+    });
+    res.json({ users });
+  })
+);
+
+router.patch(
+  '/admin/users/:id/role',
+  requireAuth,
+  requireRole(ROLES.ADMIN),
+  asyncHandler(async (req, res) => {
+    const { role } = userRoleSchema.parse(req.body);
+    const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+    if (!target) {
+      throw new AppError(404, 'User not found');
+    }
+    if (target.role === ROLES.ADMIN || target.id === req.user.id) {
+      throw new AppError(400, 'Cannot modify the role of an Admin account');
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: target.id },
+      data: { role },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        studentId: true,
+        department: true,
+        role: true,
+      },
+    });
+    res.json({ user: updated });
+  })
+);
+
 router.patch(
   '/admin/events/:id/status',
   requireAuth,
   requireRole(ROLES.ADMIN),
   asyncHandler(async (req, res) => {
-    const { status, reviewNote } = reviewSchema.parse(req.body);
+    const { status, reviewNote } = eventReviewSchema.parse(req.body);
     const event = await prisma.event.findUnique({
       where: { id: req.params.id },
-      include: { venue: true },
+      include: {
+        venue: true,
+        registrations: {
+          where: { status: { in: ['REGISTERED', 'WAITLISTED'] } },
+          select: { userId: true },
+        },
+      },
     });
     if (!event) {
       throw new AppError(404, 'Event not found');
@@ -194,15 +255,32 @@ router.patch(
       await tx.notification.create({
         data: {
           userId: event.createdById,
-          title: `Event ${status === 'APPROVED' ? 'Approved' : 'Rejected'}`,
+          title:
+            status === 'APPROVED'
+              ? 'Event Approved'
+              : status === 'CANCELLED'
+                ? 'Event Cancelled by Admin'
+                : 'Event Rejected',
           message:
             status === 'APPROVED'
               ? `Your event "${event.title}" has been approved and published.`
-              : `Your event "${event.title}" was rejected.${reviewNote ? ` Note: ${reviewNote}` : ''}`,
+              : `Your event "${event.title}" is now ${status.toLowerCase()}.${reviewNote ? ` Note: ${reviewNote}` : ''}`,
           type: NOTIFICATION_TYPES.APPROVAL,
           link: `/events/${event.id}`,
         },
       });
+
+      if (status === 'CANCELLED' && event.registrations.length > 0) {
+        await tx.notification.createMany({
+          data: event.registrations.map((r) => ({
+            userId: r.userId,
+            title: 'Event Cancelled',
+            message: `"${event.title}" has been cancelled.`,
+            type: NOTIFICATION_TYPES.INFO,
+            link: `/events/${event.id}`,
+          })),
+        });
+      }
 
       return saved;
     });

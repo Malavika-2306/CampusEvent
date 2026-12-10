@@ -52,13 +52,13 @@ export async function runSeed(env = process.env) {
   try {
     const adminHash = await bcrypt.hash(creds.adminPassword, 10);
 
-    const admin = await prisma.user.upsert({
+    await prisma.user.upsert({
       where: { email: creds.adminEmail },
       update: {},
       create: {
-        name: 'Campus Admin',
+        name: 'Dr. Maya Lin',
         email: creds.adminEmail,
-        studentId: 'FAC-001',
+        studentId: null,
         department: 'Student Affairs',
         role: 'ADMIN',
         passwordHash: adminHash,
@@ -94,7 +94,7 @@ export async function runSeed(env = process.env) {
       create: {
         name: 'Alex Rivera',
         email: 'organizer@campus.edu',
-        studentId: 'STU-2048',
+        studentId: null,
         department: 'Computer Science',
         role: 'ORGANIZER',
         passwordHash: demoHash,
@@ -137,7 +137,7 @@ export async function runSeed(env = process.env) {
         description:
           'Weekly indie film screenings, photography walks, and collaborative short-film sprints.',
         status: 'APPROVED',
-        createdById: admin.id,
+        createdById: organizer.id,
       },
     ];
 
@@ -190,7 +190,7 @@ export async function runSeed(env = process.env) {
           category: 'Arts & Culture',
           clubId: clubs['Studio & Film Guild'].id,
           venueId: venues['Quad Amphitheater'].id,
-          createdById: admin.id,
+          createdById: organizer.id,
           startTime: hoursFromNow(72),
           endTime: hoursFromNow(75),
           capacity: 120,
@@ -246,7 +246,7 @@ export async function runSeed(env = process.env) {
       await prisma.registration.create({
         data: {
           eventId: filmNight.id,
-          userId: organizer.id,
+          userId: student.id,
           status: 'REGISTERED',
           checkInCode: 'CA-DEMO02',
         },

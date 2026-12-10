@@ -34,7 +34,7 @@ export function Navbar() {
           <NavLink to="/clubs" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
             Clubs
           </NavLink>
-          {user && (
+          {user && user.role === 'STUDENT' && (
             <NavLink
               to="/my-activities"
               className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
@@ -42,7 +42,7 @@ export function Navbar() {
               My Activities
             </NavLink>
           )}
-          {user && (user.role === 'ORGANIZER' || user.role === 'ADMIN') && (
+          {user && user.role === 'ORGANIZER' && (
             <NavLink
               to="/organizer"
               className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}

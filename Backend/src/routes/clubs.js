@@ -152,17 +152,15 @@ router.get(
 router.post(
   '/',
   requireAuth,
-  requireRole(ROLES.ORGANIZER, ROLES.ADMIN),
+  requireRole(ROLES.ORGANIZER),
   asyncHandler(async (req, res) => {
     const data = createClubSchema.parse(req.body);
-    const status =
-      req.user.role === ROLES.ADMIN ? CLUB_STATUS.APPROVED : CLUB_STATUS.PENDING;
 
     const club = await prisma.$transaction(async (tx) => {
       const created = await tx.club.create({
         data: {
           ...data,
-          status,
+          status: CLUB_STATUS.PENDING,
           createdById: req.user.id,
         },
       });
@@ -183,6 +181,7 @@ router.post(
 router.post(
   '/:id/join',
   requireAuth,
+  requireRole(ROLES.STUDENT),
   asyncHandler(async (req, res) => {
     const club = await prisma.club.findUnique({ where: { id: req.params.id } });
     if (!club || club.status !== CLUB_STATUS.APPROVED) {
@@ -213,6 +212,7 @@ router.post(
 router.delete(
   '/:id/join',
   requireAuth,
+  requireRole(ROLES.STUDENT),
   asyncHandler(async (req, res) => {
     const existing = await prisma.clubMembership.findUnique({
       where: {
@@ -239,7 +239,7 @@ router.delete(
 router.post(
   '/:id/announcements',
   requireAuth,
-  requireRole(ROLES.ORGANIZER, ROLES.ADMIN),
+  requireRole(ROLES.ORGANIZER),
   asyncHandler(async (req, res) => {
     const data = announcementSchema.parse(req.body);
     await assertClubManager(req.user, req.params.id);
