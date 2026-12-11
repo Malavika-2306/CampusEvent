@@ -20,6 +20,7 @@ function generateCheckInCode() {
 router.post(
   '/events/:id/register',
   requireAuth,
+  requireRole(ROLES.STUDENT),
   asyncHandler(async (req, res) => {
     const result = await prisma.$transaction(async (tx) => {
       const event = await tx.event.findUnique({ where: { id: req.params.id } });
@@ -87,6 +88,7 @@ router.post(
 router.delete(
   '/events/:id/register',
   requireAuth,
+  requireRole(ROLES.STUDENT),
   asyncHandler(async (req, res) => {
     const outcome = await prisma.$transaction(async (tx) => {
       const existing = await tx.registration.findUnique({
@@ -145,6 +147,7 @@ router.delete(
 router.get(
   '/me/registrations',
   requireAuth,
+  requireRole(ROLES.STUDENT),
   asyncHandler(async (req, res) => {
     const registrations = await prisma.registration.findMany({
       where: {
@@ -169,7 +172,7 @@ router.get(
 router.get(
   '/me/organizer-data',
   requireAuth,
-  requireRole(ROLES.ORGANIZER, ROLES.ADMIN),
+  requireRole(ROLES.ORGANIZER),
   asyncHandler(async (req, res) => {
     const officerMemberships = await prisma.clubMembership.findMany({
       where: { userId: req.user.id, role: 'OFFICER' },
@@ -178,20 +181,13 @@ router.get(
       },
     });
 
-    const managedClubs =
-      req.user.role === ROLES.ADMIN
-        ? await prisma.club.findMany({ orderBy: { name: 'asc' } })
-        : officerMemberships.map((m) => m.club);
-
+    const managedClubs = officerMemberships.map((m) => m.club);
     const clubIds = managedClubs.map((c) => c.id);
 
     const events = await prisma.event.findMany({
-      where:
-        req.user.role === ROLES.ADMIN
-          ? {}
-          : {
-              OR: [{ createdById: req.user.id }, { clubId: { in: clubIds } }],
-            },
+      where: {
+        OR: [{ createdById: req.user.id }, { clubId: { in: clubIds } }],
+      },
       orderBy: { startTime: 'desc' },
       include: {
         club: { select: { id: true, name: true } },

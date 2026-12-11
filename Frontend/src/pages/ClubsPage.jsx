@@ -164,18 +164,16 @@ export function ClubsPage() {
                   >
                     View Club
                   </Link>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${club.myMembershipRole ? 'btn-danger' : 'btn-primary'}`}
-                    disabled={busyId === club.id || club.myMembershipRole === 'OFFICER'}
-                    onClick={() => toggleMembership(club)}
-                  >
-                    {club.myMembershipRole === 'OFFICER'
-                      ? 'Officer'
-                      : club.myMembershipRole
-                        ? 'Leave'
-                        : 'Join'}
-                  </button>
+                  {(!user || user.role === 'STUDENT') && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${club.myMembershipRole ? 'btn-danger' : 'btn-primary'}`}
+                      disabled={busyId === club.id}
+                      onClick={() => toggleMembership(club)}
+                    >
+                      {club.myMembershipRole ? 'Leave' : 'Join'}
+                    </button>
+                  )}
                 </div>
               </div>
             </article>

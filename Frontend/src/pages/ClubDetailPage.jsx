@@ -104,18 +104,14 @@ export function ClubDetailPage() {
             </div>
           </div>
 
-          {club.status === 'APPROVED' && (
+          {club.status === 'APPROVED' && (!user || user.role === 'STUDENT') && (
             <button
               type="button"
               className={`btn ${club.myMembershipRole ? 'btn-danger' : 'btn-primary'}`}
-              disabled={busy || club.myMembershipRole === 'OFFICER'}
+              disabled={busy}
               onClick={handleMembership}
             >
-              {club.myMembershipRole === 'OFFICER'
-                ? 'Club Officer'
-                : club.myMembershipRole
-                  ? 'Leave Club'
-                  : 'Join Club'}
+              {club.myMembershipRole ? 'Leave Club' : 'Join Club'}
             </button>
           )}
         </div>

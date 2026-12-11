@@ -12,16 +12,21 @@ const router = Router();
 const registerSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().toLowerCase(),
-  studentId: z.string().trim().min(2).max(30).optional().or(z.literal('')),
+  studentId: z.string().trim().min(2).max(30),
   department: z.string().trim().max(80).optional().or(z.literal('')),
   password: z.string().min(6).max(100),
-  role: z.enum([ROLES.STUDENT, ROLES.ORGANIZER]).optional(),
 });
 
-const loginSchema = z.object({
-  email: z.string().trim().email().toLowerCase(),
-  password: z.string().min(1),
-});
+const loginSchema = z
+  .object({
+    identifier: z.string().trim().min(1).optional(),
+    email: z.string().trim().min(1).optional(),
+    studentId: z.string().trim().min(1).optional(),
+    password: z.string().min(1),
+  })
+  .refine((v) => v.identifier || v.email || v.studentId, {
+    message: 'Provide your Student ID or campus email',
+  });
 
 const updateProfileSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -54,10 +59,23 @@ function sanitizeUser(user) {
 router.post(
   '/register',
   asyncHandler(async (req, res) => {
+    if (req.body?.role && req.body.role !== ROLES.STUDENT) {
+      throw new AppError(403, 'Public registration is restricted to Student accounts');
+    }
+
     const data = registerSchema.parse(req.body);
-    const existing = await prisma.user.findUnique({ where: { email: data.email } });
-    if (existing) {
+    const normalizedStudentId = data.studentId.trim().toUpperCase();
+
+    const [existingEmail, existingStudentId] = await Promise.all([
+      prisma.user.findUnique({ where: { email: data.email } }),
+      prisma.user.findUnique({ where: { studentId: normalizedStudentId } }),
+    ]);
+
+    if (existingEmail) {
       throw new AppError(409, 'An account with this email already exists');
+    }
+    if (existingStudentId) {
+      throw new AppError(409, 'An account with this Student ID already exists');
     }
 
     const passwordHash = await bcrypt.hash(data.password, 10);
@@ -65,10 +83,10 @@ router.post(
       data: {
         name: data.name,
         email: data.email,
-        studentId: data.studentId ? data.studentId : null,
+        studentId: normalizedStudentId,
         department: data.department ? data.department : null,
         passwordHash,
-        role: data.role || ROLES.STUDENT,
+        role: ROLES.STUDENT,
       },
     });
 
@@ -82,14 +100,27 @@ router.post(
   '/login',
   asyncHandler(async (req, res) => {
     const data = loginSchema.parse(req.body);
-    const user = await prisma.user.findUnique({ where: { email: data.email } });
+    const rawIdentifier = (data.identifier || data.studentId || data.email || '').trim();
+    const isEmail = rawIdentifier.includes('@');
+
+    const user = isEmail
+      ? await prisma.user.findUnique({ where: { email: rawIdentifier.toLowerCase() } })
+      : await prisma.user.findFirst({
+          where: {
+            OR: [
+              { studentId: rawIdentifier },
+              { studentId: rawIdentifier.toUpperCase() },
+            ],
+          },
+        });
+
     if (!user) {
-      throw new AppError(401, 'Invalid email or password');
+      throw new AppError(401, 'Invalid credentials');
     }
 
     const valid = await bcrypt.compare(data.password, user.passwordHash);
     if (!valid) {
-      throw new AppError(401, 'Invalid email or password');
+      throw new AppError(401, 'Invalid credentials');
     }
 
     const token = signAuthToken(user);
@@ -128,11 +159,18 @@ router.patch(
   requireAuth,
   asyncHandler(async (req, res) => {
     const data = updateProfileSchema.parse(req.body);
+    const nextStudentId =
+      req.user.role === ROLES.STUDENT
+        ? (data.studentId ? data.studentId.trim().toUpperCase() : req.user.studentId)
+        : data.studentId
+          ? data.studentId.trim().toUpperCase()
+          : null;
+
     const updated = await prisma.user.update({
       where: { id: req.user.id },
       data: {
         name: data.name,
-        studentId: data.studentId ? data.studentId : null,
+        studentId: nextStudentId,
         department: data.department ? data.department : null,
       },
     });

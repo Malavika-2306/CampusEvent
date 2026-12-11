@@ -53,7 +53,7 @@ export default function App() {
             <Route
               path="/my-activities"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute roles={['STUDENT']}>
                   <MyActivitiesPage />
                 </ProtectedRoute>
               }
@@ -61,7 +61,7 @@ export default function App() {
             <Route
               path="/organizer"
               element={
-                <ProtectedRoute roles={['ORGANIZER', 'ADMIN']}>
+                <ProtectedRoute roles={['ORGANIZER']}>
                   <OrganizerPage />
                 </ProtectedRoute>
               }

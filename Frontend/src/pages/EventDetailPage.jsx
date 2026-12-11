@@ -236,7 +236,11 @@ export function EventDetailPage() {
               : `Event is full · ${event.waitlistedCount || 0} on waitlist`}
           </p>
 
-          {isActiveReg ? (
+          {user && user.role !== 'STUDENT' ? (
+            <div className="muted" style={{ fontSize: '0.9rem' }}>
+              Event registration and waitlist sign-up are restricted to Student accounts.
+            </div>
+          ) : isActiveReg ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div className="ticket-box">
                 <div className="row-gap" style={{ justifyContent: 'center', marginBottom: 4 }}>
@@ -285,7 +289,7 @@ export function EventDetailPage() {
               {busy
                 ? 'Submitting...'
                 : !user
-                  ? 'Sign in to Register'
+                  ? 'Sign in as Student to Register'
                   : event.spotsRemaining > 0
                     ? 'Register for Event'
                     : 'Join Waitlist'}

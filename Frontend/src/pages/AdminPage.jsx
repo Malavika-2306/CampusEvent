@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, Check, ShieldCheck, X } from 'lucide-react';
+import { Building2, Check, ShieldCheck, Users, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatTimeRange } from '../lib/format';
 import { StatusBadge } from '../components/StatusBadge';
 
 export function AdminPage() {
   const [overview, setOverview] = useState(null);
+  const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -16,8 +17,12 @@ export function AdminPage() {
   const loadOverview = async () => {
     setLoading(true);
     try {
-      const data = await api.get('/admin/overview');
-      setOverview(data);
+      const [overviewData, usersData] = await Promise.all([
+        api.get('/admin/overview'),
+        api.get('/admin/users'),
+      ]);
+      setOverview(overviewData);
+      setUsers(usersData.users || []);
       setError('');
     } catch (err) {
       setError(err.message);
@@ -60,6 +65,18 @@ export function AdminPage() {
     }
   };
 
+  const updateUserRole = async (userId, role) => {
+    setError('');
+    setNotice('');
+    try {
+      const data = await api.patch(`/admin/users/${userId}/role`, { role });
+      setNotice(`Updated ${data.user.name} to ${data.user.role}.`);
+      await loadOverview();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   const handleAddVenue = async (e) => {
     e.preventDefault();
     setError('');
@@ -92,7 +109,8 @@ export function AdminPage() {
         <h1 style={{ margin: 0 }}>Campus Admin Console</h1>
       </div>
       <p className="muted" style={{ margin: '0 0 22px' }}>
-        Review pending clubs and events (with venue schedule conflict checks) and manage campus spaces.
+        Review pending clubs and events (with venue schedule conflict checks), manage campus
+        spaces, and assign Student or Organizer roles.
       </p>
 
       {error && <div className="alert alert-error">{error}</div>}
@@ -285,7 +303,7 @@ export function AdminPage() {
         </div>
       </div>
 
-      <div className="grid-2" style={{ alignItems: 'start' }}>
+      <div className="grid-2" style={{ alignItems: 'start', marginBottom: 22 }}>
         <div className="card">
           <h2 style={{ margin: '0 0 14px', fontSize: '1.15rem' }}>
             All Clubs ({overview?.allClubs?.length || 0})
@@ -362,6 +380,7 @@ export function AdminPage() {
                     <th>Venue</th>
                     <th>RSVPs</th>
                     <th>Status</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -380,12 +399,81 @@ export function AdminPage() {
                       <td>
                         <StatusBadge status={ev.status} />
                       </td>
+                      <td>
+                        {ev.status === 'APPROVED' ? (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => reviewEvent(ev.id, 'CANCELLED')}
+                          >
+                            Cancel
+                          </button>
+                        ) : (
+                          <span className="muted" style={{ fontSize: '0.8rem' }}>—</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
+        </div>
+      </div>
+
+      <div className="card">
+        <h2 className="row-gap" style={{ margin: '0 0 14px', fontSize: '1.15rem' }}>
+          <Users size={18} color="var(--primary)" /> Users & Role Management ({users.length})
+        </h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name & Email</th>
+                <th>Student ID</th>
+                <th>Role</th>
+                <th>Assign Role</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td>
+                    <div style={{ fontWeight: 600 }}>{u.name}</div>
+                    <div className="muted" style={{ fontSize: '0.8rem' }}>{u.email}</div>
+                  </td>
+                  <td style={{ fontSize: '0.84rem' }}>{u.studentId || '—'}</td>
+                  <td>
+                    <StatusBadge status={u.role} />
+                  </td>
+                  <td>
+                    {u.role === 'ADMIN' ? (
+                      <span className="muted" style={{ fontSize: '0.8rem' }}>Protected</span>
+                    ) : (
+                      <div className="row-gap">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={u.role === 'STUDENT'}
+                          onClick={() => updateUserRole(u.id, 'STUDENT')}
+                        >
+                          Make Student
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={u.role === 'ORGANIZER'}
+                          onClick={() => updateUserRole(u.id, 'ORGANIZER')}
+                        >
+                          Make Organizer
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

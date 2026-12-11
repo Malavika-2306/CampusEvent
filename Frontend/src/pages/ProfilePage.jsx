@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { User, Users } from 'lucide-react';
+import { ShieldCheck, User, Users } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
 import { StatusBadge } from '../components/StatusBadge';
 
@@ -48,7 +48,7 @@ export function ProfilePage() {
         <h1 style={{ margin: 0 }}>My Profile</h1>
       </div>
       <p className="muted" style={{ margin: '0 0 22px' }}>
-        Manage your campus details and view your active club memberships.
+        Manage your campus account details.
       </p>
 
       {error && <div className="alert alert-error">{error}</div>}
@@ -80,16 +80,18 @@ export function ProfilePage() {
             </div>
 
             <div className="grid-2" style={{ gap: 12 }}>
-              <div className="field">
-                <label htmlFor="prof-id">Student / Staff ID</label>
-                <input
-                  id="prof-id"
-                  className="input"
-                  value={form.studentId}
-                  onChange={(e) => updateField('studentId', e.target.value)}
-                  placeholder="STU-1024"
-                />
-              </div>
+              {user?.role === 'STUDENT' && (
+                <div className="field">
+                  <label htmlFor="prof-id">Student ID</label>
+                  <input
+                    id="prof-id"
+                    className="input"
+                    value={form.studentId}
+                    onChange={(e) => updateField('studentId', e.target.value)}
+                    placeholder="STU-1024"
+                  />
+                </div>
+              )}
               <div className="field">
                 <label htmlFor="prof-dept">Department</label>
                 <input
@@ -108,44 +110,66 @@ export function ProfilePage() {
           </form>
         </div>
 
-        <div className="card">
-          <h2 className="row-gap" style={{ margin: '0 0 14px', fontSize: '1.15rem' }}>
-            <Users size={18} color="var(--primary)" /> My Club Memberships ({memberships.length})
-          </h2>
-          {memberships.length === 0 ? (
-            <div>
-              <p className="muted" style={{ margin: '0 0 12px' }}>
-                You haven&apos;t joined any campus clubs yet.
-              </p>
-              <Link to="/clubs" className="btn btn-secondary btn-sm">
-                Explore Clubs
-              </Link>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {memberships.map((m) => (
+        {user?.role === 'ADMIN' ? (
+          <div className="card">
+            <h2 className="row-gap" style={{ margin: '0 0 10px', fontSize: '1.15rem' }}>
+              <ShieldCheck size={18} color="var(--primary)" /> Administrator Account
+            </h2>
+            <p className="muted" style={{ margin: '0 0 14px', fontSize: '0.9rem' }}>
+              Admin accounts review pending club and event proposals, manage campus venues, and
+              assign Student or Organizer roles.
+            </p>
+            <Link to="/admin" className="btn btn-primary btn-sm">
+              Open Admin Console
+            </Link>
+          </div>
+        ) : (
+          <div className="card">
+            <h2 className="row-gap" style={{ margin: '0 0 14px', fontSize: '1.15rem' }}>
+              <Users size={18} color="var(--primary)" />{' '}
+              {user?.role === 'ORGANIZER' ? 'Managed Clubs' : 'My Club Memberships'} (
+              {memberships.length})
+            </h2>
+            {memberships.length === 0 ? (
+              <div>
+                <p className="muted" style={{ margin: '0 0 12px' }}>
+                  {user?.role === 'ORGANIZER'
+                    ? 'You do not manage any clubs yet.'
+                    : "You haven't joined any campus clubs yet."}
+                </p>
                 <Link
-                  key={m.id}
-                  to={`/clubs/${m.club.id}`}
-                  className="row-between"
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 9,
-                    background: 'var(--surface-muted)',
-                  }}
+                  to={user?.role === 'ORGANIZER' ? '/organizer' : '/clubs'}
+                  className="btn btn-secondary btn-sm"
                 >
-                  <div>
-                    <strong style={{ fontSize: '0.92rem' }}>{m.club.name}</strong>
-                    <div className="muted" style={{ fontSize: '0.78rem' }}>
-                      {m.club.category}
-                    </div>
-                  </div>
-                  <span className="badge badge-blue">{m.role}</span>
+                  {user?.role === 'ORGANIZER' ? 'Open Organizer Portal' : 'Explore Clubs'}
                 </Link>
-              ))}
-            </div>
-          )}
-        </div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {memberships.map((m) => (
+                  <Link
+                    key={m.id}
+                    to={`/clubs/${m.club.id}`}
+                    className="row-between"
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 9,
+                      background: 'var(--surface-muted)',
+                    }}
+                  >
+                    <div>
+                      <strong style={{ fontSize: '0.92rem' }}>{m.club.name}</strong>
+                      <div className="muted" style={{ fontSize: '0.78rem' }}>
+                        {m.club.category}
+                      </div>
+                    </div>
+                    <span className="badge badge-blue">{m.role}</span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

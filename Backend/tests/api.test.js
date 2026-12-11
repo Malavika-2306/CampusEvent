@@ -98,22 +98,36 @@ describe('CampusActivities API integration', () => {
     if (fs.existsSync(testDbPath)) {
       fs.unlinkSync(testDbPath);
     }
-    execSync('npx prisma db push --skip-generate', {
+    execSync('node node_modules/prisma/build/index.js db push --skip-generate', {
       cwd: backendRoot,
       env: { ...process.env, DATABASE_URL: 'file:./test.db' },
       stdio: 'pipe',
     });
 
     const passwordHash = await bcrypt.hash('password123', 10);
-    await prisma.user.create({
-      data: {
-        name: 'Campus Admin',
-        email: 'admin@test.edu',
-        role: 'ADMIN',
-        passwordHash,
-      },
+    await prisma.user.createMany({
+      data: [
+        {
+          name: 'Campus Admin',
+          email: 'admin@test.edu',
+          role: 'ADMIN',
+          passwordHash,
+        },
+        {
+          name: 'Org Lead',
+          email: 'org@test.edu',
+          role: 'ORGANIZER',
+          passwordHash,
+        },
+        {
+          name: 'Other Org Lead',
+          email: 'org2@test.edu',
+          role: 'ORGANIZER',
+          passwordHash,
+        },
+      ],
     });
-  });
+  }, 30000);
 
   afterAll(async () => {
     await prisma.$disconnect();
@@ -128,39 +142,40 @@ describe('CampusActivities API integration', () => {
     expect(res.body.status).toBe('ok');
   });
 
-  it('registers users, enforces RBAC, and authenticates admin', async () => {
-    const orgRes = await invokeApp('POST', '/api/auth/register', {
+  it('enforces student-only public signup, Student ID login, and strict role boundaries', async () => {
+    // Public registration cannot self-assign ORGANIZER or ADMIN
+    const blockedSignup = await invokeApp('POST', '/api/auth/register', {
       body: {
-        name: 'Org Lead',
-        email: 'org@test.edu',
+        name: 'Sneaky User',
+        email: 'sneaky@test.edu',
+        studentId: 'S-999',
         password: 'password123',
         role: 'ORGANIZER',
       },
     });
-    expect(orgRes.status).toBe(201);
-    organizerToken = orgRes.body.token;
-
-    const org2Res = await invokeApp('POST', '/api/auth/register', {
-      body: {
-        name: 'Other Org Lead',
-        email: 'org2@test.edu',
-        password: 'password123',
-        role: 'ORGANIZER',
-      },
-    });
-    expect(org2Res.status).toBe(201);
-    otherOrganizerToken = org2Res.body.token;
+    expect(blockedSignup.status).toBe(403);
 
     const s1Res = await invokeApp('POST', '/api/auth/register', {
       body: {
         name: 'Student One',
         email: 's1@test.edu',
-        studentId: 'S-101',
+        studentId: 's-101',
         password: 'password123',
       },
     });
     expect(s1Res.status).toBe(201);
-    student1Token = s1Res.body.token;
+    expect(s1Res.body.user.role).toBe('STUDENT');
+    expect(s1Res.body.user.studentId).toBe('S-101');
+
+    // Student can sign in using Student ID and password
+    const s1Login = await invokeApp('POST', '/api/auth/login', {
+      body: {
+        identifier: 'S-101',
+        password: 'password123',
+      },
+    });
+    expect(s1Login.status).toBe(200);
+    student1Token = s1Login.body.token;
 
     const s2Res = await invokeApp('POST', '/api/auth/register', {
       body: {
@@ -174,21 +189,59 @@ describe('CampusActivities API integration', () => {
     student2Token = s2Res.body.token;
 
     const adminRes = await invokeApp('POST', '/api/auth/login', {
-      body: {
-        email: 'admin@test.edu',
-        password: 'password123',
-      },
+      body: { identifier: 'admin@test.edu', password: 'password123' },
     });
     expect(adminRes.status).toBe(200);
     adminToken = adminRes.body.token;
 
-    const forbidden = await invokeApp('GET', '/api/admin/overview', {
-      token: student1Token,
+    const orgRes = await invokeApp('POST', '/api/auth/login', {
+      body: { identifier: 'org@test.edu', password: 'password123' },
     });
-    expect(forbidden.status).toBe(403);
+    expect(orgRes.status).toBe(200);
+    organizerToken = orgRes.body.token;
+
+    const org2Res = await invokeApp('POST', '/api/auth/login', {
+      body: { identifier: 'org2@test.edu', password: 'password123' },
+    });
+    expect(org2Res.status).toBe(200);
+    otherOrganizerToken = org2Res.body.token;
+
+    // Student cannot access Admin or Organizer endpoints
+    expect((await invokeApp('GET', '/api/admin/overview', { token: student1Token })).status).toBe(403);
+    expect((await invokeApp('GET', '/api/me/organizer-data', { token: student1Token })).status).toBe(403);
+    expect(
+      (
+        await invokeApp('POST', '/api/clubs', {
+          token: student1Token,
+          body: {
+            name: 'Student Blocked Club',
+            category: 'Technology',
+            description: 'Students should not be able to propose clubs.',
+          },
+        })
+      ).status
+    ).toBe(403);
+
+    // Organizer cannot access Admin endpoints
+    expect((await invokeApp('GET', '/api/admin/overview', { token: organizerToken })).status).toBe(403);
+
+    // Admin cannot use Organizer endpoints
+    expect((await invokeApp('GET', '/api/me/organizer-data', { token: adminToken })).status).toBe(403);
+    expect(
+      (
+        await invokeApp('POST', '/api/clubs', {
+          token: adminToken,
+          body: {
+            name: 'Admin Blocked Club',
+            category: 'Technology',
+            description: 'Admins should not act as club organizers.',
+          },
+        })
+      ).status
+    ).toBe(403);
   });
 
-  it('supports club proposal, venue creation, event approval, and venue conflict prevention', async () => {
+  it('keeps organizer submissions pending from students until approved by admin and prevents venue conflicts', async () => {
     const venueRes = await invokeApp('POST', '/api/venues', {
       token: adminToken,
       body: { name: 'Hall A', building: 'Science Center', capacity: 50 },
@@ -196,6 +249,7 @@ describe('CampusActivities API integration', () => {
     expect(venueRes.status).toBe(201);
     venueId = venueRes.body.venue.id;
 
+    // Organizer proposes a club -> must be PENDING
     const clubRes = await invokeApp('POST', '/api/clubs', {
       token: organizerToken,
       body: {
@@ -208,6 +262,20 @@ describe('CampusActivities API integration', () => {
     expect(clubRes.body.club.status).toBe('PENDING');
     clubId = clubRes.body.club.id;
 
+    // Organizer cannot approve their own club
+    const selfApproveClub = await invokeApp('PATCH', `/api/admin/clubs/${clubId}/status`, {
+      token: organizerToken,
+      body: { status: 'APPROVED' },
+    });
+    expect(selfApproveClub.status).toBe(403);
+
+    // Pending club is hidden from students and cannot be joined
+    const studentClubsPending = await invokeApp('GET', '/api/clubs', { token: student1Token });
+    expect(studentClubsPending.body.clubs.some((c) => c.id === clubId)).toBe(false);
+    expect((await invokeApp('GET', `/api/clubs/${clubId}`, { token: student1Token })).status).toBe(404);
+    expect((await invokeApp('POST', `/api/clubs/${clubId}/join`, { token: student1Token })).status).toBe(404);
+
+    // Admin approves club -> now visible to students
     const approveClubRes = await invokeApp('PATCH', `/api/admin/clubs/${clubId}/status`, {
       token: adminToken,
       body: { status: 'APPROVED' },
@@ -232,14 +300,32 @@ describe('CampusActivities API integration', () => {
       },
     });
     expect(ev1Res.status).toBe(201);
+    expect(ev1Res.body.event.status).toBe('PENDING');
     eventId = ev1Res.body.event.id;
 
+    // Organizer cannot approve their own event
+    const selfApproveEvent = await invokeApp('PATCH', `/api/admin/events/${eventId}/status`, {
+      token: organizerToken,
+      body: { status: 'APPROVED' },
+    });
+    expect(selfApproveEvent.status).toBe(403);
+
+    // Pending event is hidden from students and cannot be registered for
+    const studentEventsPending = await invokeApp('GET', '/api/events', { token: student1Token });
+    expect(studentEventsPending.body.events.some((e) => e.id === eventId)).toBe(false);
+    expect((await invokeApp('GET', `/api/events/${eventId}`, { token: student1Token })).status).toBe(404);
+    expect(
+      (await invokeApp('POST', `/api/events/${eventId}/register`, { token: student1Token })).status
+    ).toBe(404);
+
+    // Admin approves event
     const approveEv1 = await invokeApp('PATCH', `/api/admin/events/${eventId}/status`, {
       token: adminToken,
       body: { status: 'APPROVED' },
     });
     expect(approveEv1.status).toBe(200);
 
+    // Overlapping event at the same venue is rejected on approval
     const ev2Res = await invokeApp('POST', '/api/events', {
       token: organizerToken,
       body: {
@@ -266,7 +352,15 @@ describe('CampusActivities API integration', () => {
     expect(conflictRes.status).toBe(409);
   });
 
-  it('handles capacity waitlist, auto-promotion on cancellation, notifications, and check-in', async () => {
+  it('restricts event RSVP and club join to students, and handles waitlist promotion and check-in', async () => {
+    // Admin and Organizer cannot use student RSVP/join/my-activities endpoints
+    expect((await invokeApp('POST', `/api/events/${eventId}/register`, { token: adminToken })).status).toBe(403);
+    expect((await invokeApp('POST', `/api/events/${eventId}/register`, { token: organizerToken })).status).toBe(403);
+    expect((await invokeApp('GET', '/api/me/registrations', { token: adminToken })).status).toBe(403);
+    expect((await invokeApp('GET', '/api/me/registrations', { token: organizerToken })).status).toBe(403);
+    expect((await invokeApp('POST', `/api/clubs/${clubId}/join`, { token: adminToken })).status).toBe(403);
+    expect((await invokeApp('POST', `/api/clubs/${clubId}/join`, { token: organizerToken })).status).toBe(403);
+
     const r1 = await invokeApp('POST', `/api/events/${eventId}/register`, {
       token: student1Token,
     });
@@ -293,6 +387,16 @@ describe('CampusActivities API integration', () => {
     expect(notifRes.body.unreadCount).toBeGreaterThanOrEqual(1);
     expect(notifRes.body.notifications[0].type).toBe('WAITLIST_PROMOTED');
 
+    // Admin cannot perform organizer check-in
+    expect(
+      (
+        await invokeApp('POST', `/api/events/${eventId}/check-in`, {
+          token: adminToken,
+          body: { checkInCode: student2Code },
+        })
+      ).status
+    ).toBe(403);
+
     const checkInRes = await invokeApp('POST', `/api/events/${eventId}/check-in`, {
       token: organizerToken,
       body: { checkInCode: student2Code },
@@ -301,8 +405,7 @@ describe('CampusActivities API integration', () => {
     expect(checkInRes.body.registration.checkedInAt).toBeTruthy();
   });
 
-  it('supports profile updates, club memberships, organizer edit/cancel, and admin archiving', async () => {
-    // Student joins club and sees it in /api/auth/me
+  it('supports profile updates, club memberships, organizer edit/cancel, and admin role/club management', async () => {
     const joinRes = await invokeApp('POST', `/api/clubs/${clubId}/join`, {
       token: student1Token,
     });
@@ -340,7 +443,18 @@ describe('CampusActivities API integration', () => {
     expect(cancelEventRes.status).toBe(200);
     expect(cancelEventRes.body.status).toBe('CANCELLED');
 
-    // Admin can archive and restore a club
+    // Admin can list users and promote/demote Student <-> Organizer
+    const usersRes = await invokeApp('GET', '/api/admin/users', { token: adminToken });
+    expect(usersRes.status).toBe(200);
+    const student2 = usersRes.body.users.find((u) => u.email === 's2@test.edu');
+    const promoteRes = await invokeApp('PATCH', `/api/admin/users/${student2.id}/role`, {
+      token: adminToken,
+      body: { role: 'ORGANIZER' },
+    });
+    expect(promoteRes.status).toBe(200);
+    expect(promoteRes.body.user.role).toBe('ORGANIZER');
+
+    // Admin can archive a club
     const archiveRes = await invokeApp('PATCH', `/api/admin/clubs/${clubId}/status`, {
       token: adminToken,
       body: { status: 'ARCHIVED' },
@@ -350,7 +464,6 @@ describe('CampusActivities API integration', () => {
   });
 
   it('enforces banner protocol, capacity floor, rejected resubmission, search helper, and prod JWT guard', async () => {
-    // Restore club so we can create events under it
     await invokeApp('PATCH', `/api/admin/clubs/${clubId}/status`, {
       token: adminToken,
       body: { status: 'APPROVED' },
@@ -359,7 +472,6 @@ describe('CampusActivities API integration', () => {
     const start = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
     const end = new Date(Date.now() + 74 * 60 * 60 * 1000).toISOString();
 
-    // Non-http(s) bannerUrl must be rejected
     const badBanner = await invokeApp('POST', '/api/events', {
       token: organizerToken,
       body: {
@@ -376,7 +488,6 @@ describe('CampusActivities API integration', () => {
     });
     expect(badBanner.status).toBe(400);
 
-    // Create valid pending event, reject it, then verify edit resets to PENDING
     const evRes = await invokeApp('POST', '/api/events', {
       token: organizerToken,
       body: {
@@ -407,13 +518,25 @@ describe('CampusActivities API integration', () => {
     expect(resubmitRes.body.event.status).toBe('PENDING');
     expect(resubmitRes.body.event.reviewNote).toBeNull();
 
-    // Approve and register 2 students, then verify capacity cannot be lowered below 2
     await invokeApp('PATCH', `/api/admin/events/${guardEventId}/status`, {
       token: adminToken,
       body: { status: 'APPROVED' },
     });
     await invokeApp('POST', `/api/events/${guardEventId}/register`, { token: student1Token });
-    await invokeApp('POST', `/api/events/${guardEventId}/register`, { token: student2Token });
+    await invokeApp('POST', `/api/events/${guardEventId}/register`, { token: student1Token });
+
+    // Register a second student via fresh account to reach 2 active registrations
+    const s3Res = await invokeApp('POST', '/api/auth/register', {
+      body: {
+        name: 'Student Three',
+        email: 's3@test.edu',
+        studentId: 'S-103',
+        password: 'password123',
+      },
+    });
+    await invokeApp('POST', `/api/events/${guardEventId}/register`, {
+      token: s3Res.body.token,
+    });
 
     const shrinkFail = await invokeApp('PATCH', `/api/events/${guardEventId}`, {
       token: organizerToken,
@@ -421,7 +544,6 @@ describe('CampusActivities API integration', () => {
     });
     expect(shrinkFail.status).toBe(400);
 
-    // Cancel event, then verify cancelled event cannot be edited
     await invokeApp('DELETE', `/api/events/${guardEventId}`, { token: organizerToken });
     const editCancelled = await invokeApp('PATCH', `/api/events/${guardEventId}`, {
       token: organizerToken,
@@ -429,14 +551,12 @@ describe('CampusActivities API integration', () => {
     });
     expect(editCancelled.status).toBe(400);
 
-    // Search helper adapts to PostgreSQL vs SQLite
     const prevDb = process.env.DATABASE_URL;
     process.env.DATABASE_URL = 'postgresql://user:pass@host/db';
     expect(containsFilter('Hack')).toEqual({ contains: 'Hack', mode: 'insensitive' });
     process.env.DATABASE_URL = prevDb;
     expect(containsFilter('Hack')).toEqual({ contains: 'Hack' });
 
-    // Production JWT guard throws when secret is missing
     const prevEnv = process.env.NODE_ENV;
     const prevSecret = process.env.JWT_SECRET;
     process.env.NODE_ENV = 'production';
@@ -447,9 +567,7 @@ describe('CampusActivities API integration', () => {
   });
 
   it('blocks default passwords and unrequested demo seeding in production', () => {
-    expect(() =>
-      resolveSeedCredentials({ NODE_ENV: 'production' })
-    ).toThrow();
+    expect(() => resolveSeedCredentials({ NODE_ENV: 'production' })).toThrow();
 
     expect(() =>
       resolveSeedCredentials({ NODE_ENV: 'production', SEED_ADMIN_PASSWORD: 'password123' })
