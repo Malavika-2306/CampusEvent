@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { prisma } from '../lib/prisma.js';
+import { prisma, equalsFilter } from '../lib/prisma.js';
 import { ROLES } from '../lib/constants.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { AppError } from '../middleware/errorHandler.js';
@@ -104,7 +104,7 @@ router.post(
     const isEmail = rawIdentifier.includes('@');
 
     const user = isEmail
-      ? await prisma.user.findUnique({ where: { email: rawIdentifier.toLowerCase() } })
+      ? await prisma.user.findFirst({ where: { email: equalsFilter(rawIdentifier) } })
       : await prisma.user.findFirst({
           where: {
             OR: [

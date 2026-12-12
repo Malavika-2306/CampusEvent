@@ -25,3 +25,14 @@ export function containsFilter(value) {
     ? { contains: String(value), mode: 'insensitive' }
     : { contains: String(value) };
 }
+
+/**
+ * Returns a case-insensitive exact match filter compatible with both SQLite and PostgreSQL.
+ */
+export function equalsFilter(value) {
+  const normalized = String(value).trim();
+  const isPostgres = (process.env.DATABASE_URL || '').startsWith('postgres');
+  return isPostgres
+    ? { equals: normalized, mode: 'insensitive' }
+    : normalized.toLowerCase();
+}

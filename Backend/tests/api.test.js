@@ -16,9 +16,9 @@ process.env.DATABASE_URL = 'file:./test.db';
 process.env.JWT_SECRET = 'test-secret-key';
 
 const { createApp } = await import('../src/app.js');
-const { prisma, containsFilter } = await import('../src/lib/prisma.js');
+const { prisma, containsFilter, equalsFilter } = await import('../src/lib/prisma.js');
 const { getJwtSecret } = await import('../src/middleware/auth.js');
-const { resolveSeedCredentials } = await import('../prisma/seed.js');
+const { resolveSeedCredentials, runSeed } = await import('../prisma/seed.js');
 
 const app = createApp();
 
@@ -554,8 +554,13 @@ describe('CampusActivities API integration', () => {
     const prevDb = process.env.DATABASE_URL;
     process.env.DATABASE_URL = 'postgresql://user:pass@host/db';
     expect(containsFilter('Hack')).toEqual({ contains: 'Hack', mode: 'insensitive' });
+    expect(equalsFilter(' Admin@Campus.Edu ')).toEqual({
+      equals: 'Admin@Campus.Edu',
+      mode: 'insensitive',
+    });
     process.env.DATABASE_URL = prevDb;
     expect(containsFilter('Hack')).toEqual({ contains: 'Hack' });
+    expect(equalsFilter(' Admin@Campus.Edu ')).toBe('admin@campus.edu');
 
     const prevEnv = process.env.NODE_ENV;
     const prevSecret = process.env.JWT_SECRET;
@@ -594,5 +599,44 @@ describe('CampusActivities API integration', () => {
     const devConfig = resolveSeedCredentials({ NODE_ENV: 'development' });
     expect(devConfig.isProd).toBe(false);
     expect(devConfig.includeDemo).toBe(true);
+  });
+
+  it('restores an existing account to ADMIN and updates passwordHash on production seed', async () => {
+    const staleHash = await bcrypt.hash('old-wrong-password', 10);
+    await prisma.user.create({
+      data: {
+        name: 'admin',
+        email: 'restore-admin@test.edu',
+        studentId: 'STU-9999',
+        role: 'ORGANIZER',
+        passwordHash: staleHash,
+      },
+    });
+
+    await runSeed({
+      NODE_ENV: 'production',
+      DATABASE_URL: process.env.DATABASE_URL,
+      SEED_ADMIN_EMAIL: 'Restore-Admin@test.edu',
+      SEED_ADMIN_PASSWORD: 'NewStrongAdminPass!2026',
+    });
+
+    // Old password must no longer work
+    const badLogin = await invokeApp('POST', '/api/auth/login', {
+      body: { identifier: 'restore-admin@test.edu', password: 'old-wrong-password' },
+    });
+    expect(badLogin.status).toBe(401);
+
+    // New password works, role is ADMIN, and Admin console API succeeds
+    const goodLogin = await invokeApp('POST', '/api/auth/login', {
+      body: { identifier: 'Restore-Admin@test.edu', password: 'NewStrongAdminPass!2026' },
+    });
+    expect(goodLogin.status).toBe(200);
+    expect(goodLogin.body.user.role).toBe('ADMIN');
+    expect(goodLogin.body.user.studentId).toBeNull();
+
+    const adminOverview = await invokeApp('GET', '/api/admin/overview', {
+      token: goodLogin.body.token,
+    });
+    expect(adminOverview.status).toBe(200);
   });
 });
