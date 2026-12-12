@@ -487,17 +487,23 @@ export function OrganizerPage() {
                   {clubs.map((c) => (
                     <div
                       key={c.id}
-                      className="row-between"
                       style={{
                         padding: '8px 10px',
                         borderRadius: 8,
                         background: 'var(--surface-muted)',
                       }}
                     >
-                      <Link to={`/clubs/${c.id}`} style={{ fontWeight: 600, fontSize: '0.88rem' }}>
-                        {c.name}
-                      </Link>
-                      <StatusBadge status={c.status} />
+                      <div className="row-between">
+                        <Link to={`/clubs/${c.id}`} style={{ fontWeight: 600, fontSize: '0.88rem' }}>
+                          {c.name}
+                        </Link>
+                        <StatusBadge status={c.status} />
+                      </div>
+                      {c.reviewNote && (
+                        <div className="muted" style={{ fontSize: '0.78rem', marginTop: 4 }}>
+                          {c.reviewNote}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

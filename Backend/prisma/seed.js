@@ -54,7 +54,11 @@ export async function runSeed(env = process.env) {
 
     await prisma.user.upsert({
       where: { email: creds.adminEmail },
-      update: {},
+      update: {
+        role: 'ADMIN',
+        studentId: null,
+        passwordHash: adminHash,
+      },
       create: {
         name: 'Dr. Maya Lin',
         email: creds.adminEmail,
